@@ -123,22 +123,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_GET['action'])) {
     exit;
 }
 
-$db = [["id" => "f_default", "name" => "默认", "sections" => [["id" => "s_def", "title" => "默认区块", "items" => []]]]];
+$db = [["id" => "f_default", "name" => "默认", "sections" => [["id" => "s_def", "title" => "默认区块", "col" => 0, "items" => []]]]];
 if (file_exists($file)) { $loaded = json_decode(file_get_contents($file), true); if (is_array($loaded)) $db = $loaded; }
 
 function upgradeStructure(&$db) {
     foreach ($db as &$f) {
         if (!isset($f['id'])) $f['id'] = 'f_' . bin2hex(random_bytes(4));
-        if (!isset($f['sections'])) { $f['sections'] = [['id' => 's_' . bin2hex(random_bytes(4)), 'title' => '默认区块', 'items' => isset($f['items']) ? $f['items'] : []]]; unset($f['items']); }
+        if (!isset($f['sections'])) { $f['sections'] = [['id' => 's_' . bin2hex(random_bytes(4)), 'title' => '默认区块', 'col' => 0, 'items' => isset($f['items']) ? $f['items'] : []]]; unset($f['items']); }
         foreach ($f['sections'] as &$s) {
             if (!isset($s['id'])) $s['id'] = 's_' . bin2hex(random_bytes(4));
             if (!isset($s['title'])) $s['title'] = '默认区块';
+            if (!isset($s['col'])) $s['col'] = 0;
             if (!isset($s['items'])) $s['items'] = [];
             foreach ($s['items'] as &$item) {
                 if (!isset($item['id'])) $item['id'] = 'i_' . bin2hex(random_bytes(4));
                 if (!isset($item['type'])) $item['type'] = 'link';
                 if ($item['type'] === 'folder') {
-                    if (!isset($item['sections'])) { $item['sections'] = [['id' => 's_sub_' . bin2hex(random_bytes(4)), 'title' => '默认区块', 'items' => isset($item['children']) ? $item['children'] : []]]; unset($item['children']); }
+                    if (!isset($item['sections'])) { $item['sections'] = [['id' => 's_sub_' . bin2hex(random_bytes(4)), 'title' => '默认区块', 'col' => 0, 'items' => isset($item['children']) ? $item['children'] : []]]; unset($item['children']); }
                     $tempArr = [$item]; upgradeStructure($tempArr); $item = $tempArr[0];
                 }
             }
@@ -164,29 +165,40 @@ upgradeStructure($db);
         .tab.drag-hover { background: rgba(0, 123, 255, 0.4) !important; color: white; transform: scale(1.05); }
         .container { max-width: 1000px; margin: 80px auto; padding: 0 15px; }
         .section-block { margin-bottom: 30px; transition: all 0.2s; border-radius: 16px; padding-bottom: 10px; }
-        
+
+        /* ===== 左右分栏布局 ===== */
+        .split-row { display: flex; gap: 20px; align-items: flex-start; margin-bottom: 30px; }
+        .split-row .section-block { flex: 1; min-width: 0; margin-bottom: 0; }
+        .split-row .grid { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); }
+        .split-row .folder-grid { grid-template-columns: repeat(auto-fill, minmax(70px, 1fr)); }
+        @media (max-width: 640px) {
+            .split-row { flex-direction: column; gap: 0; }
+            .split-row .section-block { margin-bottom: 30px; }
+        }
+
         .section-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; padding: 8px 12px; border-radius: 12px; transition: all 0.2s; }
         .section-header.draggable { cursor: grab; background: rgba(255,255,255,0.1); backdrop-filter: blur(4px); }
         .section-header.draggable:active { cursor: grabbing; }
         .section-header.dragging { opacity: 0.4; }
-        
+
         .section-title { font-size: 15px; font-weight: 700; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,0.3); letter-spacing: 0.5px; pointer-events: auto; cursor: pointer; }
+        .col-tag { font-size: 9px; background: rgba(0,123,255,0.55); color: #fff; padding: 1px 6px; border-radius: 8px; margin-left: 6px; vertical-align: middle; }
 
         .section-actions { display: flex; gap: 8px; }
         .btn-icon { background: rgba(255,255,255,0.2); border: none; color: white; width: 28px; height: 28px; border-radius: 50%; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 14px; backdrop-filter: blur(4px); transition: 0.2s; }
         .btn-icon:hover { background: rgba(255,255,255,0.4); }
-        
+
         .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); gap: 15px; min-height: 120px; transition: padding 0.15s; }
-        /* 拖拽时网格判定区向下延伸一行，使满行时能拖入下一行位置 */
         body.dragging-item .grid, body.dragging-section .grid { padding-bottom: 100px; }
         .folder-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; min-height: 120px; }
         .folder-grid .card { padding: 10px 2px; border-radius: 16px; }
         .folder-grid .card span { font-size: 11px; line-height: 1.2; }
         @media (max-width: 480px) { .folder-grid { overflow-x: auto; padding-bottom: 10px; } }
-        
+
         .card { background: var(--glass); border-radius: 20px; text-align: center; padding: 15px 5px; cursor: pointer; border: 2.3px solid transparent; transition: all 0.2s; position: relative; }
         .card.pending-edit { border-color: var(--accent) !important; background: rgba(0,123,255,0.15) !important; transform: scale(1.05); }
         .card.selected { border-color: var(--danger) !important; background: rgba(255,77,79,0.15) !important; transform: scale(0.95); }
+        .card.multi-drag-src { border-color: var(--success) !important; }
         .edit-badge { position: absolute; top: -6px; right: -6px; width: 26px; height: 26px; border-radius: 50%; display: none; align-items: center; justify-content: center; font-size: 14px; border: 2px solid white; z-index: 11; }
         .card.pending-edit .edit-badge { display: flex; background: var(--accent); color: white; }
         .card.selected .edit-badge { display: flex; background: var(--danger); color: white; }
@@ -202,26 +214,38 @@ upgradeStructure($db);
         .folder-icon-preview { width: 45px; height: 45px; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 3px; padding: 4px; background: rgba(255,255,255,0.9); border-radius: 12px; box-sizing: border-box; margin: 0 auto 5px; pointer-events: none; }
         .folder-icon-preview.modal-preview { width: 55px; height: 55px; padding: 6px; gap: 4px; margin-bottom: 15px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); }
         .folder-icon-preview img { width: 100%; height: 100%; border-radius: 4px; object-fit: cover; background: #e5e7eb; }
-        
+
         .modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.4); z-index: 1000; align-items: center; justify-content: center; backdrop-filter: blur(8px); opacity: 0; transition: opacity 0.2s ease; }
         .modal.show { display: flex; opacity: 1; }
         .modal-content { background: white; padding: 25px; border-radius: 28px; width: 85%; max-width: 380px; transform: scale(0.95); transition: transform 0.2s ease; box-shadow: 0 15px 40px rgba(0,0,0,0.2); max-height: 90vh; overflow-y: auto; }
         .modal.show .modal-content { transform: scale(1); }
         .form-group { margin-bottom: 15px; }
         .form-group label { display: block; font-size: 11px; color: #888; margin: 0 0 5px 5px; font-weight: bold; }
-        .form-group input, .form-group select { width: 100%; padding: 12px; border: 1px solid #f0f0f0; border-radius: 14px; box-sizing: border-box; outline: none; background: #f9f9f9; font-size: 14px; transition: border-color 0.2s, background 0.2s; }
-        /* 必填字段抖动动画 + 边框高亮 */
+        .form-group input[type=text], .form-group input[type=file], .form-group select { width: 100%; padding: 12px; border: 1px solid #f0f0f0; border-radius: 14px; box-sizing: border-box; outline: none; background: #f9f9f9; font-size: 14px; transition: border-color 0.2s, background 0.2s; }
         @keyframes shake { 0%,100% { transform: translateX(0); } 20%,60% { transform: translateX(-6px); } 40%,80% { transform: translateX(6px); } }
         .field-shake { animation: shake 0.4s ease-in-out; border-color: var(--danger) !important; background: rgba(255,77,79,0.08) !important; }
         .req-star { color: var(--danger); margin-left: 2px; }
         .btn { border: none; padding: 11px 18px; border-radius: 14px; cursor: pointer; font-weight: bold; font-size: 13px; transition: 0.2s; }
         .btn:active { transform: scale(0.96); }
+        .btn:disabled { opacity: 0.6; cursor: not-allowed; }
         .btn-p { background: var(--accent); color: white; }
         .btn-s { background: #f2f2f2; color: #555; }
         .btn-d { background: var(--danger); color: white; }
         .btn-move { background: rgba(255,255,255,0.2); color: #333; backdrop-filter: blur(4px); }
         .btn-move.active { background: var(--success); color: white; }
-        
+
+        /* ===== 统一弹窗 UI（可复用） ===== */
+        .dlg-actions { display: flex; gap: 10px; margin-top: 18px; }
+        .dlg-actions .btn { flex: 1; }
+        .dlg-msg { color: #555; line-height: 1.6; font-size: 14px; margin: 8px 0; }
+        .dlg-subtitle { font-size: 12px; color: #888; margin: -8px 0 12px; }
+        .mgr-row { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px; background: #f9f9f9; border-radius: 12px; margin-bottom: 8px; gap: 8px; }
+        .mgr-row .mgr-name { font-weight: bold; font-size: 14px; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .mgr-row select { padding: 6px 8px; border: 1px solid #eee; border-radius: 10px; font-size: 12px; background: #fff; outline: none; }
+        .radio-row { display: flex; gap: 14px; padding: 4px 2px 8px; }
+        .radio-opt { display: flex !important; align-items: center; gap: 6px; font-size: 13px !important; color: #444 !important; font-weight: 600 !important; cursor: pointer; margin: 0 !important; }
+        .radio-opt input { accent-color: var(--accent); width: 16px; height: 16px; cursor: pointer; }
+
         #adminPanel { display: none; background: var(--glass); padding: 15px; border-radius: 22px; margin-bottom: 20px; gap: 10px; border: 1px solid rgba(255,255,255,0.5); flex-wrap: wrap; }
         #drawer { position: fixed; top: 0; right: -340px; width: 320px; height: 100vh; background: rgba(255,255,255,0.95); backdrop-filter: blur(20px); z-index: 2000; transition: right 0.3s cubic-bezier(0.4, 0, 0.2, 1); box-shadow: -5px 0 25px rgba(0,0,0,0.1); padding: 25px; box-sizing: border-box; display: flex; flex-direction: column; gap: 15px; }
         #drawer.open { right: 0; }
@@ -292,24 +316,25 @@ upgradeStructure($db);
     let activeIdx = parseInt(localStorage.getItem('activeIdx')) || 0;
     if (activeIdx >= db.length) activeIdx = 0;
     let activeFolder = null;
-    
+
     let isEditMode = false;
     let isMoveMode = false;
-    
-    let pendingEditItem = null; 
-    let selectedIds = new Set(); 
-    let lastClickedId = null; 
+
+    let pendingEditItem = null;
+    let selectedIds = new Set();
+    let lastClickedId = null;
 
     let pickerStats = null;
-    
+
     let isMarqueeActive = false;
     let marqueeStartX = 0, marqueeStartY = 0;
 
-    let dragType = null; 
+    let dragType = null;
     let currentlyDraggedId = null;
     let currentlyDraggedSectionId = null;
+    let draggedIds = [];          // 移动模式多选：本次拖拽要移动的全部 id
     let isDropped = false;
-    
+
     let tabHoverTimer = null;
     let currentHoverTabIdx = -1;
     let backHoverTimer = null;
@@ -330,30 +355,74 @@ upgradeStructure($db);
         setTimeout(() => toast.classList.remove('show'), 3000);
     }
 
-    // 输入框抖动 + 边框高亮（保存校验失败用）
     function shakeField(el) {
         if (!el) return;
         el.classList.remove('field-shake');
-        void el.offsetWidth; // 强制 reflow 使动画可重放
+        void el.offsetWidth;
         el.classList.add('field-shake');
         setTimeout(() => el.classList.remove('field-shake'), 600);
         try { el.focus(); } catch (e) {}
     }
 
+    function escHtml(s) { return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+    /* ================= 统一风格弹窗 UI（可复用） ================= */
+    // 弹窗骨架：标题 + 内容 + 统一底部按钮区
+    function dlgShell(title, titleColor, bodyHtml, actionsHtml) {
+        return `<h3 style="margin-top:0;color:${titleColor || '#222'}">${title}</h3>${bodyHtml}<div class="dlg-actions">${actionsHtml}</div>`;
+    }
+
+    // 提示框（错误/告知）
+    function openAlert(title, msg, color = 'var(--danger)') {
+        showUI(dlgShell(`⚠️ ${title}`, color, `<p class="dlg-msg">${msg}</p>`, `<button class="btn btn-p" onclick="closeUI()">知道了</button>`));
+    }
+    function showError(msg) { openAlert('提示', msg); }
+
+    // 确认框：onOk 返回 false 可保持弹窗不关闭
+    function openConfirm({ title = '确认操作', message = '', danger = true, confirmText = '确定', cancelText = '取消', onOk }) {
+        window.__confirmOk = onOk;
+        showUI(dlgShell(title, danger ? 'var(--danger)' : '#222', `<p class="dlg-msg">${message}</p>`,
+            `<button class="btn btn-s" onclick="closeUI()">${cancelText}</button>
+             <button class="btn ${danger ? 'btn-d' : 'btn-p'}" onclick="if(window.__confirmOk()!==false)closeUI()">${confirmText}</button>`));
+    }
+
+    // 输入框（重命名/添加等）：onOk 返回 false 可保持弹窗不关闭
+    function openPrompt({ title = '输入', label = '内容', value = '', maxlength = 7, placeholder = '', confirmText = '确定', onOk }) {
+        window.__promptOk = onOk;
+        showUI(dlgShell(title, '#222',
+            `<div class="form-group"><label>${label}<span class="req-star">*</span></label>
+             <input type="text" id="pInput" value="${escHtml(value)}" maxlength="${maxlength}" placeholder="${escHtml(placeholder)}"></div>`,
+            `<button class="btn btn-s" onclick="closeUI()">取消</button>
+             <button class="btn btn-p" onclick="submitPrompt()">${confirmText}</button>`));
+        setTimeout(() => {
+            const el = document.getElementById('pInput');
+            if (el) {
+                el.focus(); el.select();
+                el.addEventListener('keydown', e => { if (e.key === 'Enter') submitPrompt(); });
+            }
+        }, 60);
+    }
+    function submitPrompt() {
+        const el = document.getElementById('pInput');
+        if (window.__promptOk(el.value.trim()) !== false) closeUI();
+    }
+
+    /* ================= 数据结构升级 ================= */
     function upgradeStructureJS(data) {
         if (!Array.isArray(data)) return;
         data.forEach(f => {
             if (!f.id) f.id = 'f_' + Math.random().toString(36).substr(2, 9);
-            if (!f.sections) { f.sections = [{ id: 's_' + Math.random().toString(36).substr(2, 9), title: '默认区块', items: f.items || [] }]; delete f.items; }
+            if (!f.sections) { f.sections = [{ id: 's_' + Math.random().toString(36).substr(2, 9), title: '默认区块', col: 0, items: f.items || [] }]; delete f.items; }
             f.sections.forEach(s => {
                 if (!s.id) s.id = 's_' + Math.random().toString(36).substr(2, 9);
                 if (!s.title) s.title = '默认区块';
+                if (s.col === undefined) s.col = 0;
                 if (!s.items) s.items = [];
                 s.items.forEach(item => {
                     if (!item.id) item.id = 'i_' + Math.random().toString(36).substr(2, 9);
                     if (!item.type) item.type = 'link';
                     if (item.type === 'folder') {
-                        if (!item.sections) { item.sections = [{ id: 's_sub_' + Math.random().toString(36).substr(2, 9), title: '默认区块', items: item.children || [] }]; delete item.children; }
+                        if (!item.sections) { item.sections = [{ id: 's_sub_' + Math.random().toString(36).substr(2, 9), title: '默认区块', col: 0, items: item.children || [] }]; delete item.children; }
                         upgradeStructureJS([item]);
                     }
                 });
@@ -418,62 +487,71 @@ upgradeStructure($db);
         bar.innerHTML = db.map((f, i) => `<div class="tab ${i===activeIdx?'active':''}" onclick="switchFolder(${i})" ondblclick="openRenameModal(${i})">${f.name}</div>`).join('') + `<div class="tab" onclick="openAddFolderModal()">+</div>`;
     }
 
+    /* ================= 渲染（含左右分栏） ================= */
+    function sectionBlockHtml(section) {
+        const ctx = getCurrentContext();
+        const sectionHeaderDragAttr = isMoveMode ? `draggable="true" ondragstart="handleSectionDS(event, '${section.id}')" ondragend="this.classList.remove('dragging')"` : '';
+        const sectionGridDropAttr = isMoveMode ? `ondragover="handleDragOver(event)" ondragleave="handleDragLeave(event)" ondrop="handleDropOnGrid(event, '${section.id}')"` : '';
+        const sectionHeaderDropAttr = isMoveMode ? `ondragover="handleDragOver(event)" ondragleave="handleDragLeave(event)" ondrop="handleDropOnSectionHeader(event, '${section.id}')"` : '';
+
+        let html = `<div class="section-block"><div class="section-header ${isMoveMode ? 'draggable' : ''}" id="sec-head-${section.id}" ${sectionHeaderDragAttr} ${sectionHeaderDropAttr}>`;
+        const titleDblClick = isEditMode ? `ondblclick="event.stopPropagation();editSection('${section.id}')"` : '';
+        const colTag = section.col === 1 ? '<span class="col-tag">左栏</span>' : section.col === 2 ? '<span class="col-tag">右栏</span>' : '';
+        html += `<span class="section-title" ${titleDblClick} oncontextmenu="event.preventDefault();event.stopPropagation();editSection('${section.id}')">${section.title}${colTag}</span>`;
+
+        if (isEditMode) {
+            html += `<div class="section-actions">`;
+            html += `<button class="btn-icon" title="切换分栏：全宽→左栏→右栏" onclick="event.stopPropagation();cycleSectionCol('${section.id}')">⇄</button>`;
+            html += `<button class="btn-icon" onclick="event.stopPropagation();editSection('${section.id}')">✎</button>`;
+            if (ctx.sections.length > 1) html += `<button class="btn-icon" style="background:rgba(255,77,79,0.2);color:#ff4d4f;" onclick="event.stopPropagation();deleteSection('${section.id}')">🗑</button>`;
+            html += `</div>`;
+        }
+        html += `</div>`;
+
+        html += `<div class="${activeFolder ? 'grid folder-grid' : 'grid'}" id="section-${section.id}" ${sectionGridDropAttr}>`;
+        section.items.forEach(item => {
+            const isPending = pendingEditItem === item;
+            const isSelected = selectedIds.has(item.id);
+            const isFolder = item.type === 'folder';
+            const iconHtml = isFolder ? renderFolderIconHTML(item) : `<img src="${item.icon || '/icons/default.png'}">`;
+            const itemDragAttr = isMoveMode ? `draggable="true" ondragstart="handleItemDS(event, '${item.id}')"` : '';
+            let cardDropAttr = '';
+            if (isMoveMode) cardDropAttr = `ondragover="handleDragOver(event)" ondragleave="handleDragLeave(event)" ondrop="handleDropOnCard(event, '${item.id}', '${section.id}', '${isFolder ? 'folder' : 'link'}')"`;
+
+            html += `<div class="card ${isPending?'pending-edit':''} ${isSelected?'selected':''}" data-id="${item.id}" ${itemDragAttr} ${cardDropAttr} onclick="handleIconClick(event, '${item.id}')" oncontextmenu="handleIconContext(event, '${item.id}')">`;
+            html += `<div class="edit-badge">✎</div>${iconHtml}<span>${item.name}</span>`;
+            if (isFolder) html += `<div style="position:absolute;bottom:4px;right:4px;font-size:8px;background:rgba(0,0,0,0.5);color:white;padding:1px 4px;border-radius:3px;font-weight:bold;">专区</div>`;
+            html += `</div>`;
+        });
+        if (isEditMode && !isMoveMode) html += `<div class="card add-card" onclick="openAddModalToSection('${section.id}')">+<span>添加</span></div>`;
+        html += `</div></div>`;
+        return html;
+    }
+
     function renderContent() {
-        // 非移动模式下确保不残留拖拽延伸态
         if (!isMoveMode) document.body.classList.remove('dragging-item', 'dragging-section');
         const ctx = getCurrentContext();
         const isRoot = activeFolder === null;
         const container = document.getElementById('contentArea');
         let html = '';
-        
+
         if (!isRoot) {
             const backDropAttr = isMoveMode ? `ondragover="handleDragOver(event)" ondragleave="handleDragLeave(event)" ondrop="handleDropOnBack(event)"` : '';
             html += `<div class="section-block" style="text-align:center;margin-bottom:20px;"><button class="btn btn-s" id="backBtn" onclick="activeFolder=null; renderContent();" style="padding:8px 20px;" ${backDropAttr}>🔙 返回上级分栏</button></div>`;
         }
 
-        ctx.sections.forEach(section => {
-            const sectionHeaderDragAttr = isMoveMode ? `draggable="true" ondragstart="handleSectionDS(event, '${section.id}')" ondragend="this.classList.remove('dragging')"` : '';
-            const sectionGridDropAttr = isMoveMode ? `ondragover="handleDragOver(event)" ondragleave="handleDragLeave(event)" ondrop="handleDropOnGrid(event, '${section.id}')"` : '';
-            const sectionHeaderDropAttr = isMoveMode ? `ondragover="handleDragOver(event)" ondragleave="handleDragLeave(event)" ondrop="handleDropOnSectionHeader(event, '${section.id}')"` : '';
-
-            html += `<div class="section-block"><div class="section-header ${isMoveMode ? 'draggable' : ''}" id="sec-head-${section.id}" ${sectionHeaderDragAttr} ${sectionHeaderDropAttr}>`;
-            
-            const titleDblClick = isEditMode ? `ondblclick="event.stopPropagation();editSection('${section.id}')"` : '';
-            html += `<span class="section-title" ${titleDblClick} oncontextmenu="event.preventDefault();event.stopPropagation();editSection('${section.id}')">${section.title}</span>`;
-            
-            if (isEditMode) {
-                html += `<div class="section-actions"><button class="btn-icon" onclick="event.stopPropagation();editSection('${section.id}')">✎</button>`;
-                if (ctx.sections.length > 1) html += `<button class="btn-icon" style="background:rgba(255,77,79,0.2);color:#ff4d4f;" onclick="event.stopPropagation();deleteSection('${section.id}')">🗑</button>`;
-                html += `</div>`;
+        // 分栏规则：col=1(左) 与紧随其后的 col=2(右) 配对成一行；未配对的半栏单独占半宽
+        let i = 0;
+        while (i < ctx.sections.length) {
+            const s = ctx.sections[i];
+            if (s.col === 1) {
+                const n = ctx.sections[i + 1];
+                if (n && n.col === 2) { html += `<div class="split-row">${sectionBlockHtml(s)}${sectionBlockHtml(n)}</div>`; i += 2; continue; }
+                html += `<div class="split-row">${sectionBlockHtml(s)}</div>`; i += 1; continue;
             }
-            html += `</div>`;
-            
-            html += `<div class="${activeFolder ? 'grid folder-grid' : 'grid'}" id="section-${section.id}" ${sectionGridDropAttr}>`;
-            
-            section.items.forEach(item => {
-                const isPending = pendingEditItem === item;
-                const isSelected = selectedIds.has(item.id);
-                const isFolder = item.type === 'folder';
-                const iconHtml = isFolder ? renderFolderIconHTML(item) : `<img src="${item.icon || '/icons/default.png'}">`;
-                
-                const itemDragAttr = isMoveMode ? `draggable="true" ondragstart="handleItemDS(event, '${item.id}')"` : '';
-                let cardDropAttr = '';
-                if (isMoveMode) {
-                    cardDropAttr = `ondragover="handleDragOver(event)" ondragleave="handleDragLeave(event)" ondrop="handleDropOnCard(event, '${item.id}', '${section.id}', '${isFolder ? 'folder' : 'link'}')"`;
-                }
-
-                html += `<div class="card ${isPending?'pending-edit':''} ${isSelected?'selected':''}" data-id="${item.id}" ${itemDragAttr} ${cardDropAttr} onclick="handleIconClick(event, '${item.id}')" oncontextmenu="handleIconContext(event, '${item.id}')">`;
-                html += `<div class="edit-badge">✎</div>${iconHtml}<span>${item.name}</span>`;
-                if (isFolder) html += `<div style="position:absolute;bottom:4px;right:4px;font-size:8px;background:rgba(0,0,0,0.5);color:white;padding:1px 4px;border-radius:3px;font-weight:bold;">专区</div>`;
-                html += `</div>`;
-            });
-            
-            if (isEditMode && !isMoveMode) {
-                html += `<div class="card add-card" onclick="openAddModalToSection('${section.id}')">+<span>添加</span></div>`;
-            }
-            html += `</div>`;
-            html += `</div>`;
-        });
+            if (s.col === 2) { html += `<div class="split-row">${sectionBlockHtml(s)}</div>`; i += 1; continue; }
+            html += sectionBlockHtml(s); i += 1;
+        }
 
         if (isEditMode && !isMoveMode) {
             html += `<div class="section-block" style="text-align:center;margin-top:10px;">
@@ -485,52 +563,49 @@ upgradeStructure($db);
         updateDelBtn();
     }
 
-    function showError(msg) { showUI(`<h3 style="margin-top:0;color:var(--danger)">⚠️ 提示</h3><p style="color:#555;line-height:1.5;">${msg}</p><button class="btn btn-p" style="width:100%;margin-top:10px;" onclick="closeUI()">知道了</button>`); }
+    /* ================= 选择逻辑（编辑/移动共用） ================= */
+    function applySelect(e, id, openOnSecondClick) {
+        const isShift = e.shiftKey;
+        if (isShift && lastClickedId) {
+            const items = getCurrentContext().sections.flatMap(s => s.items);
+            const startIdx = items.findIndex(i => i.id === lastClickedId);
+            const endIdx = items.findIndex(i => i.id === id);
+            if (startIdx !== -1 && endIdx !== -1) {
+                const min = Math.min(startIdx, endIdx), max = Math.max(startIdx, endIdx);
+                for (let k = min; k <= max; k++) selectedIds.add(items[k].id);
+            }
+            pendingEditItem = null;
+            return false;
+        }
+        if (openOnSecondClick && selectedIds.has(id) && selectedIds.size === 1 && lastClickedId === id) {
+            selectedIds.clear(); pendingEditItem = null; renderContent();
+            openAddModal(findItemById(id));
+            return true;
+        }
+        if (selectedIds.has(id)) selectedIds.delete(id); else selectedIds.add(id);
+        lastClickedId = id; pendingEditItem = null;
+        return false;
+    }
 
     function handleIconClick(e, id) {
         e.stopPropagation();
-        if (isMoveMode) return; 
         const item = findItemById(id);
         if (!item) return;
 
-        if (isEditMode) {
-            const isShift = e.shiftKey;
+        if (isMoveMode) { applySelect(e, id, false); renderContent(); return; }
 
-            if (isShift && lastClickedId) {
-                // Shift 范围选择
-                const items = getCurrentContext().sections.flatMap(s => s.items);
-                const startIdx = items.findIndex(i => i.id === lastClickedId);
-                const endIdx = items.findIndex(i => i.id === id);
-                if (startIdx !== -1 && endIdx !== -1) {
-                    const min = Math.min(startIdx, endIdx);
-                    const max = Math.max(startIdx, endIdx);
-                    for (let i = min; i <= max; i++) selectedIds.add(items[i].id);
-                }
-                pendingEditItem = null;
-            } else if (selectedIds.has(id) && selectedIds.size === 1 && lastClickedId === id) {
-                // 再次单击已选中的同一图标 → 打开编辑
-                selectedIds.clear();
-                pendingEditItem = null;
-                renderContent();
-                openAddModal(item);
-                return;
-            } else {
-                // 单击即选中：红框 + 顶部「删除(N)」按钮立即出现
-                if (selectedIds.has(id)) selectedIds.delete(id);
-                else selectedIds.add(id);
-                lastClickedId = id;
-                pendingEditItem = null;
-            }
+        if (isEditMode) {
+            if (applySelect(e, id, true)) return;
+            renderContent();
         } else {
-            if (item.type === 'folder') { activeFolder = item; renderContent(); } 
-            else { 
-                let url = item.url; 
-                if (/^\d+$/.test(url)) url = window.location.protocol + '//' + window.location.hostname + ':' + url; 
-                else if (!url.includes('://')) url = 'http://' + url; 
-                window.open(url, '_blank'); 
+            if (item.type === 'folder') { activeFolder = item; renderContent(); }
+            else {
+                let url = item.url;
+                if (/^\d+$/.test(url)) url = window.location.protocol + '//' + window.location.hostname + ':' + url;
+                else if (!url.includes('://')) url = 'http://' + url;
+                window.open(url, '_blank');
             }
         }
-        renderContent();
     }
 
     function handleIconContext(e, id) {
@@ -547,7 +622,7 @@ upgradeStructure($db);
     }
 
     document.addEventListener('mousedown', (e) => {
-        if (!isEditMode || isMoveMode) return;
+        if (!isEditMode && !isMoveMode) return;   // 移动模式也支持框选
         if (e.button !== 0) return;
         if (e.target.closest('.card') || e.target.closest('.btn') || e.target.closest('.modal') || e.target.closest('.navbar') || e.target.closest('.section-header') || e.target.closest('#backBtn')) return;
 
@@ -580,12 +655,12 @@ upgradeStructure($db);
     });
 
     document.addEventListener('mouseup', () => {
-        if (isMarqueeActive) { isMarqueeActive = false; document.getElementById('marquee').style.display = 'none'; }
+        if (isMarqueeActive) { isMarqueeActive = false; document.getElementById('marquee').style.display = 'none'; updateDelBtn(); }
     });
 
     function batchDelConfirm() {
         if (selectedIds.size === 0) return;
-        showUI(`<h3 style="margin-top:0;color:var(--danger)">批量删除</h3><p style="color:#555;">确认删除选中的 <b>${selectedIds.size}</b> 个项目吗？</p><div style="display:flex;gap:10px;margin-top:15px;"><button class="btn btn-s" style="flex:1" onclick="closeUI()">取消</button><button class="btn btn-d" style="flex:1" onclick="actBatchDel()">确定删除</button></div>`);
+        openConfirm({ title: '批量删除', message: `确认删除选中的 <b>${selectedIds.size}</b> 个项目吗？`, confirmText: '确定删除', onOk: actBatchDel });
     }
     function actBatchDel() {
         for (let f of db) {
@@ -600,33 +675,39 @@ upgradeStructure($db);
     function updateDelBtn() {
         const btn = document.getElementById('delBtn');
         if (btn) { btn.style.display = (isEditMode && selectedIds.size > 0) ? 'block' : 'none'; btn.innerText = `删除(${selectedIds.size})`; }
+        const mb = document.getElementById('moveBtn');
+        if (mb) mb.innerText = (isMoveMode && selectedIds.size > 0) ? `移动(${selectedIds.size})` : '移动';
     }
 
-    function toggleMoveMode() { 
-        isMoveMode = !isMoveMode; 
-        document.getElementById('moveBtn').classList.toggle('active', isMoveMode); 
-        pendingEditItem = null; selectedIds.clear(); 
+    function toggleMoveMode() {
+        isMoveMode = !isMoveMode;
+        document.getElementById('moveBtn').classList.toggle('active', isMoveMode);
+        pendingEditItem = null; selectedIds.clear();
         if (!isMoveMode) document.body.classList.remove('dragging-item', 'dragging-section');
-        renderContent(); 
+        renderContent();
     }
-    function toggleEditMode() { 
-        isEditMode = !isEditMode; 
+    function toggleEditMode() {
+        isEditMode = !isEditMode;
         if (isEditMode) { isMoveMode = false; document.getElementById('moveBtn').classList.remove('active'); }
         document.body.classList.remove('dragging-item', 'dragging-section');
-        pendingEditItem = null; selectedIds.clear(); 
-        document.getElementById('adminPanel').style.display = isEditMode ? 'flex' : 'none'; 
-        document.getElementById('modeBtn').innerText = isEditMode ? '完成' : '管理'; 
-        renderContent(); 
+        pendingEditItem = null; selectedIds.clear();
+        document.getElementById('adminPanel').style.display = isEditMode ? 'flex' : 'none';
+        document.getElementById('modeBtn').innerText = isEditMode ? '完成' : '管理';
+        renderContent();
     }
 
+    /* ================= 拖拽移动（支持多选） ================= */
     function handleItemDS(event, id) {
         dragType = 'item'; currentlyDraggedId = id; currentlyDraggedSectionId = null; isDropped = false;
+        // 若拖动的卡片在已选集合中且数量>1 → 整组移动；否则仅移动该卡片
+        draggedIds = (selectedIds.has(id) && selectedIds.size > 1) ? [...selectedIds] : [id];
         event.dataTransfer.setData('text/plain', id);
         event.target.classList.add('dragging');
         document.body.classList.add('dragging-item');
     }
     function handleSectionDS(event, sectionId) {
         dragType = 'section'; currentlyDraggedSectionId = sectionId; currentlyDraggedId = null; isDropped = false;
+        draggedIds = [];
         event.dataTransfer.setData('text/plain', sectionId);
         event.currentTarget.classList.add('dragging');
         document.body.classList.add('dragging-section');
@@ -639,16 +720,22 @@ upgradeStructure($db);
     function handleDropOnCard(event, targetId, sectionId, targetType) {
         event.preventDefault(); event.stopPropagation();
         const draggedId = event.dataTransfer.getData('text/plain');
-        if (!draggedId || draggedId === targetId) return;
+        if (!draggedId) return;
         isDropped = true;
         if (dragType === 'item') {
-            const draggedItem = findItemById(draggedId);
-            if (targetType === 'folder' && draggedItem.type !== 'folder') moveItem(draggedId, 'folder', targetId, null);
-            else moveItem(draggedId, 'section', sectionId, targetId);
+            const ids = draggedIds.length ? draggedIds : [draggedId];
+            for (const did of ids) {
+                if (did === targetId) continue;
+                const it = findItemById(did);
+                if (!it) continue;
+                if (targetType === 'folder') { if (it.type !== 'folder') moveItem(did, 'folder', targetId, null); }
+                else moveItem(did, 'section', sectionId, targetId);
+            }
         } else if (dragType === 'section') {
             if (targetType === 'folder') moveSection(draggedId, 'append_to_folder', targetId);
             else moveSection(draggedId, 'before_section', sectionId);
         }
+        selectedIds.clear();
         clearDropTargets();
         document.body.classList.remove('dragging-item', 'dragging-section');
         renderContent(); saveDB();
@@ -660,12 +747,12 @@ upgradeStructure($db);
         if (!draggedId) return;
         isDropped = true;
         if (dragType === 'item') {
-            // 拖到网格区域（含延伸出的下一行判定区）→ 追加到该区块末尾
-            moveItem(draggedId, 'section', sectionId, null);
+            const ids = draggedIds.length ? draggedIds : [draggedId];
+            ids.forEach(did => moveItem(did, 'section', sectionId, null));
         } else if (dragType === 'section' && draggedId !== sectionId) {
-            // 区块拖到某个区块的网格区 → 放到该区块之后
             moveSection(draggedId, 'after_section', sectionId);
         }
+        selectedIds.clear();
         clearDropTargets();
         document.body.classList.remove('dragging-item', 'dragging-section');
         renderContent(); saveDB();
@@ -686,8 +773,13 @@ upgradeStructure($db);
         const draggedId = event.dataTransfer.getData('text/plain');
         if (!draggedId) return;
         isDropped = true;
-        if (dragType === 'item') { if (db[activeIdx].sections.length > 0) moveItem(draggedId, 'section', db[activeIdx].sections[0].id, null); } 
-        else if (dragType === 'section') { moveSection(draggedId, 'append_to_parent', null); }
+        if (dragType === 'item') {
+            if (db[activeIdx].sections.length > 0) {
+                const ids = draggedIds.length ? draggedIds : [draggedId];
+                ids.forEach(did => moveItem(did, 'section', db[activeIdx].sections[0].id, null));
+            }
+        } else if (dragType === 'section') { moveSection(draggedId, 'append_to_parent', null); }
+        selectedIds.clear();
         clearDropTargets();
         document.body.classList.remove('dragging-item', 'dragging-section');
         renderContent(); saveDB();
@@ -719,7 +811,7 @@ upgradeStructure($db);
         } else if (targetContextType === 'folder') {
             const folder = findItemById(targetContextId);
             if (folder && folder.type === 'folder') {
-                if (!folder.sections) folder.sections = [{id: 's_sub_' + Math.random().toString(36).substr(2, 9), title: '默认区块', items: []}];
+                if (!folder.sections) folder.sections = [{id: 's_sub_' + Math.random().toString(36).substr(2, 9), title: '默认区块', col: 0, items: []}];
                 folder.sections[0].items.push(movedItem);
             }
         }
@@ -740,45 +832,125 @@ upgradeStructure($db);
         }
         if (!movedSection || !sourceContainer) return;
 
-        if (sourceContainer.sections.length === 0) sourceContainer.sections.push({ id: 's_auto_' + Math.random().toString(36).substr(2, 9), title: '默认区块', items: [] });
+        if (sourceContainer.sections.length === 0) sourceContainer.sections.push({ id: 's_auto_' + Math.random().toString(36).substr(2, 9), title: '默认区块', col: 0, items: [] });
 
-        if (action === 'append_to_parent') { db[activeIdx].sections.push(movedSection); } 
+        if (action === 'append_to_parent') { db[activeIdx].sections.push(movedSection); }
         else if (action === 'append_to_container') {
-            if (containerType === 'folder') { const folder = findItemById(targetId); if (folder && folder.sections) folder.sections.push(movedSection); } 
+            if (containerType === 'folder') { const folder = findItemById(targetId); if (folder && folder.sections) folder.sections.push(movedSection); }
             else { const tabIdx = parseInt(targetId.replace('tab_', '')); if (!isNaN(tabIdx) && db[tabIdx]) db[tabIdx].sections.push(movedSection); }
-        } else if (action === 'append_to_folder') { const folder = findItemById(targetId); if (folder && folder.sections) folder.sections.push(movedSection); } 
-        else if (action === 'before_section') { const targetContainer = findContainerOfSection(targetId); if (targetContainer) { let idx = targetContainer.sections.findIndex(s => s.id === targetId); if (idx !== -1) targetContainer.sections.splice(idx, 0, movedSection); else targetContainer.sections.push(movedSection); } } 
+        } else if (action === 'append_to_folder') { const folder = findItemById(targetId); if (folder && folder.sections) folder.sections.push(movedSection); }
+        else if (action === 'before_section') { const targetContainer = findContainerOfSection(targetId); if (targetContainer) { let idx = targetContainer.sections.findIndex(s => s.id === targetId); if (idx !== -1) targetContainer.sections.splice(idx, 0, movedSection); else targetContainer.sections.push(movedSection); } }
         else if (action === 'after_section') { const targetContainer = findContainerOfSection(targetId); if (targetContainer) { let idx = targetContainer.sections.findIndex(s => s.id === targetId); if (idx !== -1) targetContainer.sections.splice(idx + 1, 0, movedSection); else targetContainer.sections.push(movedSection); } }
     }
 
-    function openAddFolderModal() { if(db.length >= 10) return showError("分栏数量已达上限 (10个)"); showUI(`<h3 style="margin-top:0">添加分栏</h3><div class="form-group"><label>分栏名称 (最多7字)</label><input type="text" id="fn" maxlength="7" placeholder="请输入名称"></div><div style="display:flex;gap:10px"><button class="btn btn-s" style="flex:1" onclick="closeUI()">取消</button><button class="btn btn-p" style="flex:1" onclick="actAddFolder()">确定</button></div>`); }
-    function actAddFolder() { const n = document.getElementById('fn').value.trim(); if(!n) return; if(db.some(f => f.name === n)) return showError(`分栏名 [${n}] 已存在`); db.push({id: 'f_' + Math.random().toString(36).substr(2, 9), name: n, sections: [{ id: 's_' + Math.random().toString(36).substr(2, 9), title: '默认区块', items: [] }]}); activeIdx = db.length-1; saveRefresh(); }
-    function openRenameModal(i) { showUI(`<h3 style="margin-top:0">重命名分栏</h3><div class="form-group"><label>新名称 (最多7字)</label><input type="text" id="fn" value="${db[i].name}" maxlength="7"></div><div style="display:flex;gap:10px"><button class="btn btn-s" style="flex:1" onclick="closeUI()">取消</button><button class="btn btn-p" style="flex:1" onclick="actRenameFolder(${i})">保存</button></div>`); }
-    function actRenameFolder(i) { const n = document.getElementById('fn').value.trim(); if(!n || n === db[i].name) return closeUI(); if(db.some((f, idx) => f.name === n && idx !== i)) return showError(`分栏名 [${n}] 已存在`); db[i].name = n; saveRefresh(); }
-    function openFolderMgr() { const list = db.map((f, i) => `<div style="display:flex;align-items:center;justify-content:space-between;padding:12px;background:#f9f9f9;border-radius:12px;margin-bottom:8px"><span style="font-weight:bold;font-size:14px;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${f.name}</span><div style="display:flex;gap:6px"><button class="btn btn-s" style="padding:6px 10px" onclick="moveF(${i},-1)">↑</button><button class="btn btn-s" style="padding:6px 10px" onclick="moveF(${i},1)">↓</button><button class="btn btn-d" style="padding:6px 10px" onclick="confirmDelFolder(${i})">删</button></div></div>`).join(''); showUI(`<h3 style="margin-top:0">分栏管理</h3><div style="max-height:300px;overflow-y:auto;margin-bottom:15px;">${list}</div><button class="btn btn-s" style="width:100%" onclick="closeUI()">关闭</button>`); }
+    /* ================= 分栏管理（统一 UI） ================= */
+    function openAddFolderModal() {
+        if (db.length >= 10) return showError("分栏数量已达上限 (10个)");
+        openPrompt({ title: '添加分栏', label: '分栏名称 (最多7字)', placeholder: '请输入名称', confirmText: '确定', onOk: (n) => {
+            if (!n) { shakeField(document.getElementById('pInput')); showToast('名称不能为空', 'error'); return false; }
+            if (db.some(f => f.name === n)) { shakeField(document.getElementById('pInput')); showToast(`分栏名 [${n}] 已存在`, 'error'); return false; }
+            db.push({ id: 'f_' + Math.random().toString(36).substr(2, 9), name: n, sections: [{ id: 's_' + Math.random().toString(36).substr(2, 9), title: '默认区块', col: 0, items: [] }] });
+            activeIdx = db.length - 1; saveRefresh();
+        }});
+    }
+    function openRenameModal(i) {
+        openPrompt({ title: '重命名分栏', label: '新名称 (最多7字)', value: db[i].name, confirmText: '保存', onOk: (n) => {
+            if (!n || n === db[i].name) return true;
+            if (db.some((f, idx) => f.name === n && idx !== i)) { shakeField(document.getElementById('pInput')); showToast(`分栏名 [${n}] 已存在`, 'error'); return false; }
+            db[i].name = n; saveRefresh();
+        }});
+    }
+    function openFolderMgr() {
+        const list = db.map((f, i) => `<div class="mgr-row"><span class="mgr-name">${escHtml(f.name)}</span><div style="display:flex;gap:6px"><button class="btn btn-s" style="padding:6px 10px" onclick="moveF(${i},-1)">↑</button><button class="btn btn-s" style="padding:6px 10px" onclick="moveF(${i},1)">↓</button><button class="btn btn-d" style="padding:6px 10px" onclick="confirmDelFolder(${i})">删</button></div></div>`).join('');
+        showUI(dlgShell('分栏管理', '#222', `<div style="max-height:300px;overflow-y:auto;">${list}</div>`, `<button class="btn btn-s" onclick="closeUI()">关闭</button>`));
+    }
     function actDelFolder(i) { db.splice(i, 1); if (activeIdx >= db.length) activeIdx = db.length - 1; localStorage.setItem('activeIdx', activeIdx); saveDB(); renderTabs(); renderContent(); openFolderMgr(); }
     function moveF(i, dir) { const t = i + dir; if (t < 0 || t >= db.length) return; const curId = db[activeIdx].id; [db[i], db[t]] = [db[t], db[i]]; activeIdx = db.findIndex(f => f.id === curId); localStorage.setItem('activeIdx', activeIdx); saveDB(); renderTabs(); openFolderMgr(); }
-    function confirmDelFolder(i) { if(db.length <= 1) return showError("至少需要保留一个分栏"); showUI(`<h3 style="margin-top:0;color:var(--danger)">删除分栏？</h3><p style="color:#555;">分栏 [<b>${db[i].name}</b>] 及其内部所有专区和图标将永久丢失。</p><div style="display:flex;gap:10px;margin-top:15px;"><button class="btn btn-s" style="flex:1" onclick="openFolderMgr()">取消</button><button class="btn btn-d" style="flex:1" onclick="actDelFolder(${i})">确认删除</button></div>`); }
+    function confirmDelFolder(i) {
+        if (db.length <= 1) return showError("至少需要保留一个分栏");
+        openConfirm({ title: '删除分栏？', message: `分栏 [<b>${escHtml(db[i].name)}</b>] 及其内部所有专区和图标将永久丢失。`, confirmText: '确认删除', cancelText: '取消', onOk: () => actDelFolder(i) });
+    }
 
-    function addNewSection() { getCurrentContext().sections.push({ id: 's_' + Math.random().toString(36).substr(2, 9), title: '新区块', items: [] }); saveRefresh(); }
-    function editSection(sectionId) { const section = getCurrentContext().sections.find(s => s.id === sectionId); if (!section) return; showUI(`<h3 style="margin-top:0">重命名区块</h3><div class="form-group"><label>区块名称 (最多7字)</label><input type="text" id="sn" value="${section.title}" maxlength="7"></div><div style="display:flex;gap:10px"><button class="btn btn-s" style="flex:1" onclick="closeUI()">取消</button><button class="btn btn-p" style="flex:1" onclick="actRenameSection('${sectionId}')">保存</button></div>`); }
-    function actRenameSection(sectionId) { const n = document.getElementById('sn').value.trim(); if (!n) return showError("名称不能为空"); const section = getCurrentContext().sections.find(s => s.id === sectionId); if (section) { section.title = n; saveRefresh(); } }
-    function deleteSection(sectionId) { showUI(`<h3 style="margin-top:0;color:var(--danger)">删除区块？</h3><p style="color:#555;">该区块内的所有图标和专区将被永久删除。</p><div style="display:flex;gap:10px;margin-top:15px;"><button class="btn btn-s" style="flex:1" onclick="closeUI()">取消</button><button class="btn btn-d" style="flex:1" onclick="actDeleteSection('${sectionId}')">确认删除</button></div>`); }
-    function actDeleteSection(sectionId) { const ctx = getCurrentContext(); ctx.sections = ctx.sections.filter(s => s.id !== sectionId); saveRefresh(); }
-    function openSectionMgr() { const ctx = getCurrentContext(); const list = ctx.sections.map(s => `<div style="display:flex;align-items:center;justify-content:space-between;padding:12px;background:#f9f9f9;border-radius:12px;margin-bottom:8px"><span style="font-weight:bold;font-size:14px;">${s.title}</span><div style="display:flex;gap:6px"><button class="btn btn-s" style="padding:6px 10px" onclick="closeUI();setTimeout(()=>editSection('${s.id}'),100)">✎</button>${ctx.sections.length > 1 ? `<button class="btn btn-d" style="padding:6px 10px" onclick="closeUI();setTimeout(()=>deleteSection('${s.id}'),100)">删</button>` : ''}</div></div>`).join(''); showUI(`<h3 style="margin-top:0">区块管理</h3><p style="font-size:12px;color:#888;margin-bottom:10px;">当前: ${activeFolder ? '专区 ['+activeFolder.name+']' : '分栏 ['+db[activeIdx].name+']'}</p><div style="max-height:300px;overflow-y:auto;margin-bottom:15px;">${list}</div><button class="btn btn-p" style="width:100%;margin-bottom:10px;" onclick="closeUI();setTimeout(addNewSection,100)">+ 添加新区块</button><button class="btn btn-s" style="width:100%" onclick="closeUI()">关闭</button>`); }
+    /* ================= 区块管理 + 分栏切换 ================= */
+    function addNewSection() { getCurrentContext().sections.push({ id: 's_' + Math.random().toString(36).substr(2, 9), title: '新区块', col: 0, items: [] }); saveRefresh(); }
+    function editSection(sectionId) {
+        const section = findSectionById(sectionId);
+        if (!section) return;
+        openPrompt({ title: '重命名区块', label: '区块名称 (最多7字)', value: section.title, confirmText: '保存', onOk: (n) => {
+            if (!n) { shakeField(document.getElementById('pInput')); showToast('名称不能为空', 'error'); return false; }
+            section.title = n; saveRefresh();
+        }});
+    }
+    function deleteSection(sectionId) {
+        openConfirm({ title: '删除区块？', message: '该区块内的所有图标和专区将被永久删除。', confirmText: '确认删除', onOk: () => {
+            const ctx = getCurrentContext(); ctx.sections = ctx.sections.filter(s => s.id !== sectionId); saveRefresh();
+        }});
+    }
+    // 标题栏 ⇄ 按钮：全宽 → 左栏 → 右栏 循环
+    function cycleSectionCol(sectionId) {
+        const s = findSectionById(sectionId);
+        if (!s) return;
+        s.col = ((s.col || 0) + 1) % 3;
+        const names = ['全宽', '左栏', '右栏'];
+        showToast(`区块 [${s.title}] 布局：${names[s.col]}`, 'success');
+        saveDB(); renderContent();
+    }
+    function setSectionCol(sectionId, v) {
+        const s = findSectionById(sectionId);
+        if (s) { s.col = parseInt(v) || 0; saveDB(); renderContent(); openSectionMgr(); }
+    }
+    function openSectionMgr() {
+        const ctx = getCurrentContext();
+        const list = ctx.sections.map(s => `<div class="mgr-row"><span class="mgr-name">${escHtml(s.title)}</span><div style="display:flex;gap:6px;align-items:center">
+            <select onchange="setSectionCol('${s.id}', this.value)">
+                <option value="0" ${(!s.col)?'selected':''}>全宽</option>
+                <option value="1" ${(s.col===1)?'selected':''}>左栏</option>
+                <option value="2" ${(s.col===2)?'selected':''}>右栏</option>
+            </select>
+            <button class="btn btn-s" style="padding:6px 10px" onclick="closeUI();setTimeout(()=>editSection('${s.id}'),100)">✎</button>
+            ${ctx.sections.length > 1 ? `<button class="btn btn-d" style="padding:6px 10px" onclick="closeUI();setTimeout(()=>deleteSection('${s.id}'),100)">删</button>` : ''}
+        </div></div>`).join('');
+        showUI(dlgShell('区块管理', '#222',
+            `<p class="dlg-subtitle">当前: ${activeFolder ? '专区 ['+escHtml(activeFolder.name)+']' : '分栏 ['+escHtml(db[activeIdx].name)+']'} ｜ 相邻的「左栏+右栏」区块将左右分栏显示</p>
+             <div style="max-height:300px;overflow-y:auto;">${list}</div>`,
+            `<button class="btn btn-p" onclick="closeUI();setTimeout(addNewSection,100)">+ 添加新区块</button>
+             <button class="btn btn-s" onclick="closeUI()">关闭</button>`));
+    }
 
+    /* ================= 添加/编辑弹窗（图标来源：保存 / URL 单选） ================= */
     function openAddModalToSection(sectionId) { window.tempTargetSectionId = sectionId; openAddModal(null); }
-    
+
     function openAddModal(existingItem = null) {
         const isNew = !existingItem;
         const initialType = existingItem ? existingItem.type : 'link';
-        window.currentEditingItem = existingItem; 
+        window.currentEditingItem = existingItem;
         const ctx = getCurrentContext();
         const defaultTarget = window.tempTargetSectionId || (isNew && ctx.sections.length===1 ? ctx.sections[0].id : '');
         window.tempTargetSectionId = null;
         const sectionOptions = ctx.sections.map(s => `<option value="${s.id}" ${s.id === defaultTarget ? 'selected' : ''}>${s.title}</option>`).join('');
 
+        const curIcon = existingItem && existingItem.icon ? existingItem.icon : '';
+        const initIconMode = /^(https?:|data:)/i.test(curIcon) ? 'url' : 'save';
+
         const typeSelector = isNew ? `<div class="form-group"><label>类型</label><select id="mType" onchange="toggleFormFields()"><option value="link" ${initialType==='link'?'selected':''}>🔗 链接</option><option value="folder" ${initialType==='folder'?'selected':''}>📁 专区</option></select></div>` : `<input type="hidden" id="mType" value="${initialType}">`;
+
+        const iconArea = `
+            <div class="form-group" id="uploadGroup" ${initialType==='folder' ? 'style="display:none"' : ''}>
+                <label>自定义图片（可选）</label>
+                <div class="radio-row">
+                    <label class="radio-opt"><input type="radio" name="iconMode" value="save" ${initIconMode==='save'?'checked':''} onchange="switchIconMode()"> 上传/保存到本地</label>
+                    <label class="radio-opt"><input type="radio" name="iconMode" value="url" ${initIconMode==='url'?'checked':''} onchange="switchIconMode()"> 直接使用URL</label>
+                </div>
+                <div id="iconSaveArea" style="${initIconMode==='url'?'display:none':''}">
+                    <input type="file" id="mF" accept="image/*" onchange="uploadFile()">
+                </div>
+                <div id="iconUrlArea" style="${initIconMode==='url'?'':'display:none'}">
+                    <div style="display:flex;gap:8px">
+                        <input type="text" id="iconUrlInput" placeholder="https://... 图标地址" value="${initIconMode==='url' ? escHtml(curIcon) : ''}">
+                        <button class="btn btn-s" style="white-space:nowrap;" onclick="applyIconUrl()">应用</button>
+                    </div>
+                </div>
+            </div>`;
 
         showUI(`
             <h3 style="margin-top:0;text-align:center;">${isNew ? '添加项目' : '编辑项目'}</h3>
@@ -788,11 +960,11 @@ upgradeStructure($db);
             <input type="hidden" id="tP" value="${existingItem ? (existingItem.icon || '') : ''}">
             ${typeSelector}
             ${isNew ? `<div class="form-group"><label>添加到区块</label><select id="targetSection">${sectionOptions}</select></div>` : ''}
-            <div class="form-group"><label>名称 (最多7字)<span class="req-star">*</span></label><input type="text" id="mN" value="${existingItem ? existingItem.name : ''}" maxlength="7" placeholder="输入名称"></div>
-            <div class="form-group" id="urlGroup" ${initialType==='folder' ? 'style="display:none"' : ''}><label>链接 / 端口<span class="req-star">*</span></label><div style="display:flex;gap:8px"><input type="text" id="mU" value="${existingItem ? (existingItem.url || '') : ''}" placeholder="http:// 或 端口号"><button class="btn btn-s" id="fBtn" onclick="autoFetch()" style="white-space:nowrap;">抓取</button></div></div>
-            <div class="form-group" id="uploadGroup" ${initialType==='folder' ? 'style="display:none"' : ''}><label>自定义图片（可选）</label><input type="file" id="mF" accept="image/*" onchange="uploadFile()"></div>
-            <div style="display:flex;gap:10px;margin-top:20px;"><button class="btn btn-s" style="flex:1" onclick="closeUI()">取消</button><button class="btn btn-p" id="saveBtn" style="flex:1" onclick="saveItem(${isNew}, '${existingItem ? existingItem.id : 'new'}')">保存</button></div>
-        `); 
+            <div class="form-group"><label>名称 (最多7字)<span class="req-star">*</span></label><input type="text" id="mN" value="${existingItem ? escHtml(existingItem.name) : ''}" maxlength="7" placeholder="输入名称"></div>
+            <div class="form-group" id="urlGroup" ${initialType==='folder' ? 'style="display:none"' : ''}><label>链接 / 端口<span class="req-star">*</span></label><div style="display:flex;gap:8px"><input type="text" id="mU" value="${existingItem ? escHtml(existingItem.url || '') : ''}" placeholder="http:// 或 端口号"><button class="btn btn-s" id="fBtn" onclick="autoFetch()" style="white-space:nowrap;">抓取</button></div></div>
+            ${iconArea}
+            <div class="dlg-actions"><button class="btn btn-s" onclick="closeUI()">取消</button><button class="btn btn-p" id="saveBtn" onclick="saveItem(${isNew}, '${existingItem ? existingItem.id : 'new'}')">保存</button></div>
+        `);
     }
 
     function toggleFormFields() {
@@ -801,12 +973,38 @@ upgradeStructure($db);
         document.getElementById('urlGroup').style.display = isFolder ? 'none' : 'block';
         document.getElementById('uploadGroup').style.display = isFolder ? 'none' : 'block';
         const previewContainer = document.getElementById('previewContainer');
-        if (isFolder) { previewContainer.innerHTML = renderFolderIconHTML(window.currentEditingItem || {sections:[]}, 'modal-preview'); } 
+        if (isFolder) { previewContainer.innerHTML = renderFolderIconHTML(window.currentEditingItem || {sections:[]}, 'modal-preview'); }
         else {
             const currentIcon = window.currentEditingItem ? (window.currentEditingItem.icon || '/icons/default.png') : '/icons/default.png';
             previewContainer.innerHTML = `<img id="pI" src="${currentIcon}" style="width:55px;height:55px;display:block;margin:0 auto 15px;background:#f8f8f8;padding:10px;border-radius:16px;object-fit:cover;box-shadow:0 2px 8px rgba(0,0,0,0.05);">`;
             document.getElementById('tP').value = currentIcon;
         }
+    }
+
+    function getIconMode() { const r = document.querySelector('input[name="iconMode"]:checked'); return r ? r.value : 'save'; }
+    function setIconMode(mode) {
+        const r = document.querySelector(`input[name="iconMode"][value="${mode}"]`);
+        if (r) r.checked = true;
+        switchIconMode();
+    }
+    function switchIconMode() {
+        const mode = getIconMode();
+        const sa = document.getElementById('iconSaveArea'), ua = document.getElementById('iconUrlArea');
+        if (sa) sa.style.display = mode === 'save' ? 'block' : 'none';
+        if (ua) ua.style.display = mode === 'url' ? 'block' : 'none';
+    }
+    function renderIconPreview(src) {
+        const pc = document.getElementById('previewContainer');
+        if (!pc) return;
+        pc.innerHTML = `<img id="pI" src="${src}" style="width:55px;height:55px;display:block;margin:0 auto 15px;background:#f8f8f8;padding:10px;border-radius:16px;object-fit:cover;box-shadow:0 2px 8px rgba(0,0,0,0.05);">`;
+    }
+    function applyIconUrl() {
+        const input = document.getElementById('iconUrlInput');
+        const v = input.value.trim();
+        if (!/^(https?:\/\/|data:image\/)/i.test(v)) { shakeField(input); showToast('请输入有效的图片 URL（http/https/data:）', 'error'); return; }
+        document.getElementById('tP').value = v;
+        renderIconPreview(v);
+        showToast('已应用 URL 图标', 'success');
     }
 
     // 保存逻辑：必填校验失败时不关闭弹窗，抖动对应输入框并提示；图标非必填
@@ -819,28 +1017,24 @@ upgradeStructure($db);
         const p = document.getElementById('tP').value;
         const targetSectionId = isNew ? document.getElementById('targetSection').value : null;
 
-        // 必填校验：名称、链接（仅 link 类型）；图标允许为空
         const missing = [];
         if (!n) { shakeField(nInput); missing.push('名称'); }
         if (type === 'link' && !u) { shakeField(uInput); missing.push('链接'); }
-        if (missing.length > 0) {
-            showToast("请填写必填项：" + missing.join('、'), "error");
-            return; // 不关闭弹窗
-        }
+        if (missing.length > 0) { showToast("请填写必填项：" + missing.join('、'), "error"); return; }
 
         if (isNew) {
             const section = getCurrentContext().sections.find(s => s.id === targetSectionId);
             if (!section) { showToast("未找到目标区块", "error"); return; }
             const newItem = { id: 'i_' + Math.random().toString(36).substr(2, 9), name: n, type: type, url: u };
             if (type === 'link') newItem.icon = p || '/icons/default.png';
-            if (type === 'folder') newItem.sections = [{ id: 's_sub_' + Math.random().toString(36).substr(2, 9), title: '默认区块', items: [] }];
+            if (type === 'folder') newItem.sections = [{ id: 's_sub_' + Math.random().toString(36).substr(2, 9), title: '默认区块', col: 0, items: [] }];
             section.items.push(newItem);
         } else {
             const item = findItemById(id);
             if (item) {
                 item.name = n; item.type = type; item.url = u;
-                if (type === 'link') { item.icon = p || item.icon || '/icons/default.png'; delete item.sections; } 
-                else if (type === 'folder') { delete item.icon; if(!item.sections) item.sections = [{ id: 's_sub_' + Math.random().toString(36).substr(2, 9), title: '默认区块', items: [] }]; }
+                if (type === 'link') { item.icon = p || item.icon || '/icons/default.png'; delete item.sections; }
+                else if (type === 'folder') { delete item.icon; if(!item.sections) item.sections = [{ id: 's_sub_' + Math.random().toString(36).substr(2, 9), title: '默认区块', col: 0, items: [] }]; }
             }
         }
         saveRefresh();
@@ -857,9 +1051,7 @@ upgradeStructure($db);
             const d = await res.json();
             if (d.status === 'ok') {
                 document.getElementById('tP').value = d.path;
-                const previewContainer = document.getElementById('previewContainer');
-                previewContainer.innerHTML = `<img id="pI" src="${d.path}" style="width:55px;height:55px;display:block;margin:0 auto 15px;background:#f8f8f8;padding:10px;border-radius:16px;object-fit:cover;box-shadow:0 2px 8px rgba(0,0,0,0.05);">`;
-                document.getElementById('uploadGroup').style.display = 'block';
+                renderIconPreview(d.path);
                 showToast("图片上传成功", "success");
             } else {
                 showToast("上传失败", "error");
@@ -868,7 +1060,7 @@ upgradeStructure($db);
             setModalLoading(false);
         }
     }
-    
+
     async function autoFetch() {
         const u = document.getElementById('mU').value.trim();
         if (!u) return;
@@ -880,13 +1072,8 @@ upgradeStructure($db);
         let targetUrl = u;
         if (!targetUrl.startsWith('http')) targetUrl = 'http://' + targetUrl;
 
-        try {
-            await fetch(targetUrl, { method: 'HEAD', mode: 'no-cors' });
-        } catch (e) {
-            showToast("目标站点无法抵达", "error");
-            fBtn.innerText = origText; fBtn.disabled = false;
-            return;
-        }
+        try { await fetch(targetUrl, { method: 'HEAD', mode: 'no-cors' }); }
+        catch (e) { showToast("目标站点无法抵达", "error"); fBtn.innerText = origText; fBtn.disabled = false; return; }
 
         fBtn.innerText = "获取中...";
         try {
@@ -899,11 +1086,8 @@ upgradeStructure($db);
                 if (ug) ug.style.display = 'block';
                 showToast("未找到可用图标，请手动上传", "error");
             }
-        } catch (e) {
-            showToast("获取图标列表失败", "error");
-        } finally {
-            fBtn.innerText = origText; fBtn.disabled = false;
-        }
+        } catch (e) { showToast("获取图标列表失败", "error"); }
+        finally { fBtn.innerText = origText; fBtn.disabled = false; }
     }
 
     function showIconPicker(icons) {
@@ -917,8 +1101,12 @@ upgradeStructure($db);
                 <img src="${safe}" onload="onPickerIconLoad(this)" onerror="onPickerIconError(this, ${icons.length})">
             </div>`;
         });
-        gridHtml += '</div><div style="display:flex;gap:10px;"><button class="btn btn-s" style="flex:1" onclick="cancelIconPicker()">取消</button><button class="btn btn-p" style="flex:1" onclick="applyPickerIcon()">应用</button></div>';
-        
+        gridHtml += `</div>
+            <div style="display:flex;gap:8px;">
+                <button class="btn btn-s" style="flex:1" onclick="cancelIconPicker()">取消</button>
+                <button class="btn btn-s" style="flex:1" onclick="applyPickerIcon(false)">用URL</button>
+                <button class="btn btn-p" style="flex:1" onclick="applyPickerIcon(true)">存本地</button>
+            </div>`;
         previewContainer.innerHTML = gridHtml;
     }
 
@@ -930,7 +1118,6 @@ upgradeStructure($db);
         if (!document.querySelector('.icon-picker-item.selected')) item.click();
         if (pickerStats) pickerStats.loaded++;
     }
-
     function onPickerIconError(img, total) {
         img.parentElement.remove();
         if (!pickerStats) return;
@@ -941,44 +1128,55 @@ upgradeStructure($db);
             showToast("图标全部加载失败，请手动上传", "error");
         }
     }
-
     function selectPickerIcon(el) {
         document.querySelectorAll('.icon-picker-item').forEach(i => i.classList.remove('selected'));
         el.classList.add('selected');
     }
-
     function cancelIconPicker() {
         const initialType = document.getElementById('mType').value;
         const previewContainer = document.getElementById('previewContainer');
         const currentIcon = window.currentEditingItem ? (window.currentEditingItem.icon || '/icons/default.png') : '/icons/default.png';
-        if (initialType === 'folder') { previewContainer.innerHTML = renderFolderIconHTML(window.currentEditingItem || {sections:[]}, 'modal-preview'); } 
+        if (initialType === 'folder') { previewContainer.innerHTML = renderFolderIconHTML(window.currentEditingItem || {sections:[]}, 'modal-preview'); }
         else { previewContainer.innerHTML = `<img id="pI" src="${currentIcon}" style="width:55px;height:55px;display:block;margin:0 auto 15px;background:#f8f8f8;padding:10px;border-radius:16px;object-fit:cover;box-shadow:0 2px 8px rgba(0,0,0,0.05);">`; }
-        document.getElementById('uploadGroup').style.display = 'block';
+        const ug = document.getElementById('uploadGroup');
+        if (ug) ug.style.display = 'block';
     }
 
-    async function applyPickerIcon() {
+    // download=true → 服务端下载保存为本地图标；download=false → 直接引用 URL（联动切换到 URL 模式）
+    async function applyPickerIcon(download) {
         const selected = document.querySelector('.icon-picker-item.selected');
         if (!selected) { showToast("请先选择一个图标", "error"); return; }
-        
         const url = selected.getAttribute('data-url');
+        const ug = document.getElementById('uploadGroup');
+
+        if (!download) {
+            document.getElementById('tP').value = url;
+            setIconMode('url');
+            const ui = document.getElementById('iconUrlInput');
+            if (ui) ui.value = url;
+            renderIconPreview(url);
+            if (ug) ug.style.display = 'block';
+            showToast("已直接使用图标 URL", "success");
+            return;
+        }
+
         const fBtn = document.getElementById('fBtn');
         fBtn.innerText = "下载中..."; fBtn.disabled = true;
-
         try {
             const res = await fetch('?action=download_icon', { method: 'POST', body: JSON.stringify({ url: url }) });
             const d = await res.json();
             if (d.status === 'ok') {
                 document.getElementById('tP').value = d.path;
-                const previewContainer = document.getElementById('previewContainer');
-                previewContainer.innerHTML = `<img id="pI" src="${d.path}" style="width:55px;height:55px;display:block;margin:0 auto 15px;background:#f8f8f8;padding:10px;border-radius:16px;object-fit:cover;box-shadow:0 2px 8px rgba(0,0,0,0.05);">`;
-                document.getElementById('uploadGroup').style.display = 'block';
-                showToast("图标应用成功", "success");
+                setIconMode('save');
+                renderIconPreview(d.path);
+                if (ug) ug.style.display = 'block';
+                showToast("图标保存成功", "success");
             } else {
-                document.getElementById('uploadGroup').style.display = 'block';
-                showToast("图标下载失败，请换一个或手动上传", "error");
+                if (ug) ug.style.display = 'block';
+                showToast("图标下载失败，可改用「用URL」或手动上传", "error");
             }
         } catch (e) {
-            document.getElementById('uploadGroup').style.display = 'block';
+            if (ug) ug.style.display = 'block';
             showToast("网络请求失败", "error");
         } finally {
             fBtn.innerText = "抓取"; fBtn.disabled = false;
@@ -986,14 +1184,14 @@ upgradeStructure($db);
     }
 
     function setModalLoading(isLoading) { const btn = document.getElementById('saveBtn'); const fBtn = document.getElementById('fBtn'); if(btn) btn.disabled = isLoading; if(fBtn && fBtn.innerText !== "抓取") fBtn.innerText = isLoading ? "..." : "抓取"; }
-    
+
     function saveRefresh() { saveDB(); closeUI(); renderTabs(); renderContent(); }
     function showUI(h){ document.getElementById('uiModalBody').innerHTML=h; const modal = document.getElementById('uiModal'); modal.style.display='flex'; setTimeout(() => modal.classList.add('show'), 10); }
     function closeUI(){ const modal = document.getElementById('uiModal'); modal.classList.remove('show'); setTimeout(() => modal.style.display='none', 200); }
     function switchFolder(i){ activeIdx=i; activeFolder = null; localStorage.setItem('activeIdx',i); pendingEditItem = null; selectedIds.clear(); renderTabs(); renderContent(); }
-    
+
     async function updateWallpaper() { const b = event.target; const orig = b.innerText; b.innerText = "更新中..."; b.disabled = true; try { const res = await fetch('?action=update_bg', {method:'POST'}); if((await res.json()).status==='ok') location.reload(); else { b.innerText = "失败"; showToast("壁纸更新失败", "error"); } } catch(e) { b.innerText = "失败"; } finally { b.disabled = false; if(b.innerText==="失败") setTimeout(()=>b.innerText=orig, 2000); } }
-    
+
     function saveDB() {
         if (saveTimer) clearTimeout(saveTimer);
         saveTimer = setTimeout(async () => {
@@ -1006,21 +1204,21 @@ upgradeStructure($db);
 
     function toggleDrawer() { document.getElementById('drawer').classList.toggle('open'); document.getElementById('drawerOverlay').classList.toggle('show'); }
     function exportData() { const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(db, null, 2)); const a = document.createElement('a'); a.href = dataStr; a.download = "dashboard_backup_" + new Date().toISOString().slice(0,10) + ".json"; document.body.appendChild(a); a.click(); a.remove(); }
-    
-    function importData(file) { 
-        if (!file) return; 
-        const reader = new FileReader(); 
-        reader.onload = function(e) { 
-            try { 
-                const imported = JSON.parse(e.target.result); 
-                if (Array.isArray(imported)) { 
-                    db = imported; upgradeStructureJS(db); lastSavedDbString = JSON.stringify(db); 
-                    activeIdx = Math.min(activeIdx, db.length - 1); activeFolder = null; 
+
+    function importData(file) {
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            try {
+                const imported = JSON.parse(e.target.result);
+                if (Array.isArray(imported)) {
+                    db = imported; upgradeStructureJS(db); lastSavedDbString = JSON.stringify(db);
+                    activeIdx = Math.min(activeIdx, db.length - 1); activeFolder = null;
                     saveRefresh(); toggleDrawer(); showToast("✅ 数据导入成功！", "success");
-                } else showToast("无效的 JSON 格式", "error"); 
-            } catch (err) { showToast("解析 JSON 失败: " + err.message, "error"); } 
-        }; 
-        reader.readAsText(file); 
+                } else showToast("无效的 JSON 格式", "error");
+            } catch (err) { showToast("解析 JSON 失败: " + err.message, "error"); }
+        };
+        reader.readAsText(file);
     }
 
     document.addEventListener('dragenter', (e) => {
@@ -1097,14 +1295,11 @@ upgradeStructure($db);
 
     document.addEventListener('dragend', (e) => {
         stopAutoScroll();
-        // 先移除拖拽态，保证即便 !isDropped 时重渲染出的 grid 也没有延伸 padding
         document.body.classList.remove('dragging-item', 'dragging-section');
-        // 兜底：未成功投放（拖到空白处/取消）→ 不做任何数据移动，仅刷新视觉状态
         if (!isDropped) {
             renderContent();
         }
-        
-        dragType = null; currentlyDraggedId = null; currentlyDraggedSectionId = null; isDropped = false;
+        dragType = null; currentlyDraggedId = null; currentlyDraggedSectionId = null; isDropped = false; draggedIds = [];
         document.querySelectorAll('.dragging').forEach(el => el.classList.remove('dragging'));
         document.querySelectorAll('.tab').forEach(t => t.classList.remove('drag-hover'));
         const backBtn = document.getElementById('backBtn');

@@ -199,6 +199,8 @@ upgradeStructure($db);
         .card.pending-edit { border-color: var(--accent) !important; background: rgba(0,123,255,0.15) !important; transform: scale(1.05); }
         .card.selected { border-color: var(--danger) !important; background: rgba(255,77,79,0.15) !important; transform: scale(0.95); }
         .card.multi-drag-src { border-color: var(--success) !important; }
+        /* 拖动悬停专区时的高亮样式 */
+        .card.drag-hover { background: rgba(0, 123, 255, 0.25) !important; border-color: var(--accent) !important; transform: scale(1.03); box-shadow: 0 0 0 3px rgba(0,123,255,0.3); }
         .edit-badge { position: absolute; top: -6px; right: -6px; width: 26px; height: 26px; border-radius: 50%; display: none; align-items: center; justify-content: center; font-size: 14px; border: 2px solid white; z-index: 11; }
         .card.pending-edit .edit-badge { display: flex; background: var(--accent); color: white; }
         .card.selected .edit-badge { display: flex; background: var(--danger); color: white; }
@@ -332,7 +334,7 @@ upgradeStructure($db);
     let dragType = null;
     let currentlyDraggedId = null;
     let currentlyDraggedSectionId = null;
-    let draggedIds = [];          // 移动模式多选：本次拖拽要移动的全部 id
+    let draggedIds = [];
     let isDropped = false;
 
     let tabHoverTimer = null;
@@ -340,12 +342,41 @@ upgradeStructure($db);
     let backHoverTimer = null;
     let currentHoverBack = false;
 
-    let scrollInterval = null;
-    const scrollThreshold = 80;
-    const scrollSpeed = 15;
+    // ===== 拖动体验优化相关变量 =====
+    const HOVER_DELAY = 500;          // 统一悬停延迟（ms），tab/返回/进入专区共用
+    let folderHoverTimer = null;      // 专区悬停定时器
+    let currentHoverFolderId = null;  // 当前悬停的专区ID
+    let currentScrollSpeed = 15;      // 当前滚动速度（动态）
+    let currentScrollDirection = 0;   // 当前滚动方向（-1/0/1）
 
-    function startAutoScroll(direction) { if (scrollInterval) return; scrollInterval = setInterval(() => { window.scrollBy(0, direction * scrollSpeed); }, 16); }
-    function stopAutoScroll() { if (scrollInterval) { clearInterval(scrollInterval); scrollInterval = null; } }
+    const EDGE_THRESHOLD = 120;       // 边缘触发区域（像素）
+    const MAX_SCROLL_SPEED = 25;      // 最大滚动速度（px/帧）
+    const MIN_SCROLL_SPEED = 5;       // 最小滚动速度（px/帧）
+
+    let scrollInterval = null;
+
+    // 变速自动滚动：direction=-1向上/+1向下，speed为每帧滚动像素数
+    function startAutoScroll(direction, speed) {
+        currentScrollDirection = direction;
+        currentScrollSpeed = speed !== undefined ? speed : 15;
+        if (scrollInterval) return; // 已存在则只更新速度/方向
+        scrollInterval = setInterval(() => {
+            if (currentScrollDirection !== 0) {
+                window.scrollBy(0, currentScrollDirection * currentScrollSpeed);
+            }
+        }, 16);
+    }
+    function stopAutoScroll() {
+        if (scrollInterval) { clearInterval(scrollInterval); scrollInterval = null; }
+        currentScrollDirection = 0;
+    }
+
+    // 根据鼠标距边缘距离计算滚动速度（越靠近边缘越快，有上下限）
+    function calcEdgeScrollSpeed(mousePos, edgeThreshold) {
+        const ratio = 1 - (mousePos / edgeThreshold); // 0(阈值边界) ~ 1(紧贴边缘)
+        const speed = MIN_SCROLL_SPEED + (MAX_SCROLL_SPEED - MIN_SCROLL_SPEED) * Math.pow(ratio, 1.5);
+        return Math.round(Math.min(MAX_SCROLL_SPEED, Math.max(MIN_SCROLL_SPEED, speed)));
+    }
 
     function showToast(msg, type = 'info') {
         const toast = document.getElementById('toast');
@@ -367,26 +398,19 @@ upgradeStructure($db);
     function escHtml(s) { return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 
     /* ================= 统一风格弹窗 UI（可复用） ================= */
-    // 弹窗骨架：标题 + 内容 + 统一底部按钮区
     function dlgShell(title, titleColor, bodyHtml, actionsHtml) {
         return `<h3 style="margin-top:0;color:${titleColor || '#222'}">${title}</h3>${bodyHtml}<div class="dlg-actions">${actionsHtml}</div>`;
     }
-
-    // 提示框（错误/告知）
     function openAlert(title, msg, color = 'var(--danger)') {
         showUI(dlgShell(`⚠️ ${title}`, color, `<p class="dlg-msg">${msg}</p>`, `<button class="btn btn-p" onclick="closeUI()">知道了</button>`));
     }
     function showError(msg) { openAlert('提示', msg); }
-
-    // 确认框：onOk 返回 false 可保持弹窗不关闭
     function openConfirm({ title = '确认操作', message = '', danger = true, confirmText = '确定', cancelText = '取消', onOk }) {
         window.__confirmOk = onOk;
         showUI(dlgShell(title, danger ? 'var(--danger)' : '#222', `<p class="dlg-msg">${message}</p>`,
             `<button class="btn btn-s" onclick="closeUI()">${cancelText}</button>
              <button class="btn ${danger ? 'btn-d' : 'btn-p'}" onclick="if(window.__confirmOk()!==false)closeUI()">${confirmText}</button>`));
     }
-
-    // 输入框（重命名/添加等）：onOk 返回 false 可保持弹窗不关闭
     function openPrompt({ title = '输入', label = '内容', value = '', maxlength = 7, placeholder = '', confirmText = '确定', onOk }) {
         window.__promptOk = onOk;
         showUI(dlgShell(title, '#222',
@@ -396,10 +420,7 @@ upgradeStructure($db);
              <button class="btn btn-p" onclick="submitPrompt()">${confirmText}</button>`));
         setTimeout(() => {
             const el = document.getElementById('pInput');
-            if (el) {
-                el.focus(); el.select();
-                el.addEventListener('keydown', e => { if (e.key === 'Enter') submitPrompt(); });
-            }
+            if (el) { el.focus(); el.select(); el.addEventListener('keydown', e => { if (e.key === 'Enter') submitPrompt(); }); }
         }, 60);
     }
     function submitPrompt() {
@@ -540,7 +561,6 @@ upgradeStructure($db);
             html += `<div class="section-block" style="text-align:center;margin-bottom:20px;"><button class="btn btn-s" id="backBtn" onclick="activeFolder=null; renderContent();" style="padding:8px 20px;" ${backDropAttr}>🔙 返回上级分栏</button></div>`;
         }
 
-        // 分栏规则：col=1(左) 与紧随其后的 col=2(右) 配对成一行；未配对的半栏单独占半宽
         let i = 0;
         while (i < ctx.sections.length) {
             const s = ctx.sections[i];
@@ -622,7 +642,7 @@ upgradeStructure($db);
     }
 
     document.addEventListener('mousedown', (e) => {
-        if (!isEditMode && !isMoveMode) return;   // 移动模式也支持框选
+        if (!isEditMode && !isMoveMode) return;
         if (e.button !== 0) return;
         if (e.target.closest('.card') || e.target.closest('.btn') || e.target.closest('.modal') || e.target.closest('.navbar') || e.target.closest('.section-header') || e.target.closest('#backBtn')) return;
 
@@ -699,7 +719,6 @@ upgradeStructure($db);
     /* ================= 拖拽移动（支持多选） ================= */
     function handleItemDS(event, id) {
         dragType = 'item'; currentlyDraggedId = id; currentlyDraggedSectionId = null; isDropped = false;
-        // 若拖动的卡片在已选集合中且数量>1 → 整组移动；否则仅移动该卡片
         draggedIds = (selectedIds.has(id) && selectedIds.size > 1) ? [...selectedIds] : [id];
         event.dataTransfer.setData('text/plain', id);
         event.target.classList.add('dragging');
@@ -886,7 +905,6 @@ upgradeStructure($db);
             const ctx = getCurrentContext(); ctx.sections = ctx.sections.filter(s => s.id !== sectionId); saveRefresh();
         }});
     }
-    // 标题栏 ⇄ 按钮：全宽 → 左栏 → 右栏 循环
     function cycleSectionCol(sectionId) {
         const s = findSectionById(sectionId);
         if (!s) return;
@@ -1007,7 +1025,6 @@ upgradeStructure($db);
         showToast('已应用 URL 图标', 'success');
     }
 
-    // 保存逻辑：必填校验失败时不关闭弹窗，抖动对应输入框并提示；图标非必填
     function saveItem(isNew, id) {
         const nInput = document.getElementById('mN');
         const uInput = document.getElementById('mU');
@@ -1053,39 +1070,26 @@ upgradeStructure($db);
                 document.getElementById('tP').value = d.path;
                 renderIconPreview(d.path);
                 showToast("图片上传成功", "success");
-            } else {
-                showToast("上传失败", "error");
-            }
-        } finally {
-            setModalLoading(false);
-        }
+            } else { showToast("上传失败", "error"); }
+        } finally { setModalLoading(false); }
     }
 
     async function autoFetch() {
         const u = document.getElementById('mU').value.trim();
         if (!u) return;
-
         const fBtn = document.getElementById('fBtn');
         const origText = fBtn.innerText;
         fBtn.innerText = "探测中..."; fBtn.disabled = true;
-
         let targetUrl = u;
         if (!targetUrl.startsWith('http')) targetUrl = 'http://' + targetUrl;
-
         try { await fetch(targetUrl, { method: 'HEAD', mode: 'no-cors' }); }
         catch (e) { showToast("目标站点无法抵达", "error"); fBtn.innerText = origText; fBtn.disabled = false; return; }
-
         fBtn.innerText = "获取中...";
         try {
             const res = await fetch('?action=fetch_icon_list', { method: 'POST', body: JSON.stringify({ url: targetUrl }) });
             const d = await res.json();
-            if (d.status === 'ok' && Array.isArray(d.icons) && d.icons.length > 0) {
-                showIconPicker(d.icons);
-            } else {
-                const ug = document.getElementById('uploadGroup');
-                if (ug) ug.style.display = 'block';
-                showToast("未找到可用图标，请手动上传", "error");
-            }
+            if (d.status === 'ok' && Array.isArray(d.icons) && d.icons.length > 0) { showIconPicker(d.icons); }
+            else { const ug = document.getElementById('uploadGroup'); if (ug) ug.style.display = 'block'; showToast("未找到可用图标，请手动上传", "error"); }
         } catch (e) { showToast("获取图标列表失败", "error"); }
         finally { fBtn.innerText = origText; fBtn.disabled = false; }
     }
@@ -1093,7 +1097,6 @@ upgradeStructure($db);
     function showIconPicker(icons) {
         const previewContainer = document.getElementById('previewContainer');
         pickerStats = { total: icons.length, loaded: 0, failed: 0 };
-
         let gridHtml = '<div class="icon-picker-grid">';
         icons.forEach((url) => {
             const safe = String(url).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
@@ -1142,7 +1145,6 @@ upgradeStructure($db);
         if (ug) ug.style.display = 'block';
     }
 
-    // download=true → 服务端下载保存为本地图标；download=false → 直接引用 URL（联动切换到 URL 模式）
     async function applyPickerIcon(download) {
         const selected = document.querySelector('.icon-picker-item.selected');
         if (!selected) { showToast("请先选择一个图标", "error"); return; }
@@ -1178,9 +1180,7 @@ upgradeStructure($db);
         } catch (e) {
             if (ug) ug.style.display = 'block';
             showToast("网络请求失败", "error");
-        } finally {
-            fBtn.innerText = "抓取"; fBtn.disabled = false;
-        }
+        } finally { fBtn.innerText = "抓取"; fBtn.disabled = false; }
     }
 
     function setModalLoading(isLoading) { const btn = document.getElementById('saveBtn'); const fBtn = document.getElementById('fBtn'); if(btn) btn.disabled = isLoading; if(fBtn && fBtn.innerText !== "抓取") fBtn.innerText = isLoading ? "..." : "抓取"; }
@@ -1229,23 +1229,39 @@ upgradeStructure($db);
         }
     });
 
+    /* ===== 核心：dragover 事件 —— 变速滚动 + 专区悬停进入 + 统一延迟 ===== */
     document.addEventListener('dragover', (e) => {
+        // 文件拖拽处理
         if (e.dataTransfer && e.dataTransfer.types && e.dataTransfer.types.includes('Files')) {
             e.preventDefault();
             const dz = document.getElementById('dropZone'); if(dz) dz.classList.add('drag-over');
             return;
         }
 
+        // 元素拖拽处理
         if (!isMoveMode || (!currentlyDraggedId && !currentlyDraggedSectionId)) return;
         e.preventDefault();
 
-        if (e.clientY < scrollThreshold) startAutoScroll(-1);
-        else if (e.clientY > window.innerHeight - scrollThreshold) startAutoScroll(1);
-        else stopAutoScroll();
+        // 【变速边缘滚动】根据鼠标距边缘距离动态计算速度
+        const y = e.clientY;
+        const h = window.innerHeight;
+        if (y < EDGE_THRESHOLD) {
+            const distFromTop = y;
+            const speed = calcEdgeScrollSpeed(distFromTop, EDGE_THRESHOLD);
+            startAutoScroll(-1, speed);
+        } else if (y > h - EDGE_THRESHOLD) {
+            const distFromBottom = h - y;
+            const speed = calcEdgeScrollSpeed(distFromBottom, EDGE_THRESHOLD);
+            startAutoScroll(1, speed);
+        } else {
+            stopAutoScroll();
+        }
 
+        // 元素检测
         const el = document.elementFromPoint(e.clientX, e.clientY);
         if (!el) return;
 
+        // tab 悬停切换（统一延迟 HOVER_DELAY）
         const tab = el.closest('.tab');
         if (tab) {
             const tabs = document.querySelectorAll('.tab');
@@ -1259,23 +1275,46 @@ upgradeStructure($db);
                     tabHoverTimer = setTimeout(() => {
                         activeIdx = idx; activeFolder = null; localStorage.setItem('activeIdx', idx);
                         renderTabs(); renderContent();
-                    }, 800);
+                    }, HOVER_DELAY); // ← 统一延迟
                 }
                 return;
             }
         }
 
+        // backBtn 悬停返回（统一延迟 HOVER_DELAY）
         const backBtn = el.closest('#backBtn');
         if (backBtn && activeFolder) {
             if (!currentHoverBack) {
                 clearTimeout(backHoverTimer);
                 currentHoverBack = true;
                 backBtn.classList.add('drag-hover');
-                backHoverTimer = setTimeout(() => { activeFolder = null; renderContent(); }, 800);
+                backHoverTimer = setTimeout(() => { activeFolder = null; renderContent(); }, HOVER_DELAY); // ← 统一延迟
             }
             return;
         }
 
+        // 【专区悬停进入】拖动到专区卡片上方停留 HOVER_DELAY 后自动进入
+        const card = el.closest('.card');
+        if (card && isMoveMode) {
+            const id = card.getAttribute('data-id');
+            const item = findItemById(id);
+            if (item && item.type === 'folder') {
+                if (currentHoverFolderId !== id) {
+                    clearTimeout(folderHoverTimer);
+                    currentHoverFolderId = id;
+                    card.classList.add('drag-hover');
+                    folderHoverTimer = setTimeout(() => {
+                        activeFolder = item;
+                        renderContent();
+                        showToast(`已进入专区「${item.name}」，继续拖动到目标位置`, 'success');
+                        currentHoverFolderId = null;
+                    }, HOVER_DELAY); // ← 统一延迟
+                }
+                return;
+            }
+        }
+
+        // 离开所有悬停目标时清除状态
         if (currentHoverTabIdx !== -1) {
             clearTimeout(tabHoverTimer);
             document.querySelectorAll('.tab').forEach(t => t.classList.remove('drag-hover'));
@@ -1287,6 +1326,13 @@ upgradeStructure($db);
             if (btn) btn.classList.remove('drag-hover');
             currentHoverBack = false;
         }
+        // 清除专区悬停状态
+        if (currentHoverFolderId) {
+            clearTimeout(folderHoverTimer);
+            const prevCard = document.querySelector(`.card[data-id="${currentHoverFolderId}"]`);
+            if (prevCard) prevCard.classList.remove('drag-hover');
+            currentHoverFolderId = null;
+        }
     });
 
     document.addEventListener('dragleave', (e) => {
@@ -1296,14 +1342,19 @@ upgradeStructure($db);
     document.addEventListener('dragend', (e) => {
         stopAutoScroll();
         document.body.classList.remove('dragging-item', 'dragging-section');
-        if (!isDropped) {
-            renderContent();
-        }
+        if (!isDropped) { renderContent(); }
         dragType = null; currentlyDraggedId = null; currentlyDraggedSectionId = null; isDropped = false; draggedIds = [];
         document.querySelectorAll('.dragging').forEach(el => el.classList.remove('dragging'));
         document.querySelectorAll('.tab').forEach(t => t.classList.remove('drag-hover'));
         const backBtn = document.getElementById('backBtn');
         if (backBtn) backBtn.classList.remove('drag-hover');
+        // 清除专区悬停状态
+        if (currentHoverFolderId) {
+            clearTimeout(folderHoverTimer);
+            const prevCard = document.querySelector(`.card[data-id="${currentHoverFolderId}"]`);
+            if (prevCard) prevCard.classList.remove('drag-hover');
+            currentHoverFolderId = null;
+        }
         clearDropTargets();
     });
 
